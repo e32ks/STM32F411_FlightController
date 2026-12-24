@@ -10,13 +10,13 @@
 
 
 
-#endif /* INC_UARTCONNECT_H_ */
-
-
-
 #include <main.h>
 extern UART_HandleTypeDef huart1;
 
 
 
 void UART1_Send(char *Umsg);
+
+#endif /* INC_UARTCONNECT_H_ */
+
+

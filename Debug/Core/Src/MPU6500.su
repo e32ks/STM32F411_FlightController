@@ -1,6 +1,8 @@
-../Core/Src/MPU6500.c:21:6:MPU_Write	32	static
-../Core/Src/MPU6500.c:25:9:MPU_Read	40	static
-../Core/Src/MPU6500.c:31:6:MPU_Init	16	static
-../Core/Src/MPU6500.c:93:19:MPU_ReadData	48	static
-../Core/Src/MPU6500.c:115:6:MPU_Callibrate	72	static
-../Core/Src/MPU6500.c:145:7:MPU_ConvertData	16	static
+../Core/Src/MPU6500.c:52:16:MPU_ParseInt16	24	static
+../Core/Src/MPU6500.c:65:26:MPU_CheckRegister	24	static
+../Core/Src/MPU6500.c:90:19:MPU_Write	32	static
+../Core/Src/MPU6500.c:104:19:MPU_Read	32	static
+../Core/Src/MPU6500.c:127:6:MPU_Init	16	static
+../Core/Src/MPU6500.c:213:19:MPU_ReadData	48	static
+../Core/Src/MPU6500.c:255:19:MPU_Callibrate	32	static
+../Core/Src/MPU6500.c:304:7:MPU_ConvertData	16	static

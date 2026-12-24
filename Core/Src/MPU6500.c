@@ -1,156 +1,343 @@
-/*
- * MPU6500.c
- *
- *  Created on: Dec 17, 2026
- *      Author: e32ks
- */
-#include <MPU6500.h>
-#include <UARTConnect.h>
+#include "MPU6500.h"
+#include "UARTConnect.h"
+
 #include <stdio.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <limits.h>
 
-float ax, ay, az;
-float gx, gy, gz;
+extern I2C_HandleTypeDef hi2c1;
 
-float GYRO_OFFSET_X = 0;
-float GYRO_OFFSET_Y = 0;
-float GYRO_OFFSET_Z = 0;
+/* =========================================================
+ * MPU6500 CONFIGURATION
+ * ========================================================= */
 
-extern char msg[254];
+#define MPU_REG_SMPLRT_DIV     0x19
+#define MPU_REG_CONFIG         0x1A
+#define MPU_REG_GYRO_CONFIG    0x1B
+#define MPU_REG_ACCEL_CONFIG   0x1C
+#define MPU_REG_ACCEL_CONFIG2  0x1D
+#define MPU_REG_ACCEL_XOUT_H   0x3B
+#define MPU_REG_PWR_MGMT_1     0x6B
+#define MPU_REG_WHO_AM_I       0x75
 
-void MPU_Write(uint8_t reg, uint8_t data){
-	HAL_I2C_Mem_Write(&hi2c1,MPU_ADR,reg,I2C_MEMADD_SIZE_8BIT,&data,1,100);
+#define MPU_WHO_AM_I_VALUE    0x70
+
+#define MPU_GYRO_SENSITIVITY  65.5f
+#define MPU_ACCEL_SENSITIVITY 8192.0f
+
+#define MPU_I2C_TIMEOUT       100
+#define MPU_CALIBRATION_SAMPLES 2000
+
+/* =========================================================
+ * GLOBAL VARIABLES
+ * ========================================================= */
+
+float ax = 0.0f;
+float ay = 0.0f;
+float az = 0.0f;
+
+float gx = 0.0f;
+float gy = 0.0f;
+float gz = 0.0f;
+
+float GYRO_OFFSET_X = 0.0f;
+float GYRO_OFFSET_Y = 0.0f;
+float GYRO_OFFSET_Z = 0.0f;
+
+/* =========================================================
+ * INTERNAL FUNCTIONS
+ * ========================================================= */
+
+static int16_t MPU_ParseInt16(uint8_t msb, uint8_t lsb)
+{
+    uint16_t value = ((uint16_t)msb << 8) | (uint16_t)lsb;
+
+    if (value <= INT16_MAX)
+    {
+        return (int16_t)value;
+    }
+
+    return (int16_t)((int32_t)value - 65536);
 }
 
-uint8_t MPU_Read(uint8_t reg){
-	uint8_t data = 0;
-	HAL_I2C_Mem_Read(&hi2c1,MPU_ADR,reg,I2C_MEMADD_SIZE_8BIT,&data,1,100);
-	return data;
+
+static HAL_StatusTypeDef MPU_CheckRegister(uint8_t reg,
+                                           uint8_t expectedValue)
+{
+    uint8_t value = 0;
+
+    HAL_StatusTypeDef status = MPU_Read(reg, &value);
+
+    if (status != HAL_OK)
+    {
+        return status;
+    }
+
+    if (value != expectedValue)
+    {
+        return HAL_ERROR;
+    }
+
+    return HAL_OK;
 }
 
-void MPU_Init(void){
 
-	uint8_t initErr = 0;
+/* =========================================================
+ * LOW LEVEL I2C
+ * ========================================================= */
 
-	MPU_Write(0x6B, 0x01); //wakeup
-
-	MPU_Write(0x1A, 0X03);
-	if(MPU_Read(0x1A) == 0x03){
-		UART1_Send("0x1A - 0x03; OK\r\n");
-	}
-	else{
-		sprintf(msg,"0x1A - 0x%02X; err\r\n", MPU_Read(0x1A));
-		UART1_Send(msg);
-		initErr = 1;
-	}
-
-	MPU_Write(0x1B, 0x08);
-	if(MPU_Read(0x1B) == 0x08){
-		UART1_Send("0x1B - 0x08; OK\r\n");
-	}
-	else{
-		sprintf(msg,"0x1B - 0x%02X; err\r\n", MPU_Read(0x1B));
-		UART1_Send(msg);
-		initErr = 1;
-	}
-
-	MPU_Write(0x1C, 0x08);
-	if(MPU_Read(0x1C) == 0x08){
-		UART1_Send("0x1C - 0x08; OK\r\n");
-	}
-	else{
-		sprintf(msg,"0x1C - 0x%02X; err\r\n", MPU_Read(0x1C));
-		UART1_Send(msg);
-		initErr = 1;
-	}
-
-	MPU_Write(0x1D, 0x03);
-	if(MPU_Read(0x1D) == 0x03){
-		UART1_Send("0x1D - 0x03; OK\r\n");
-	}
-	else{
-		sprintf(msg,"0x1D - 0x%02X; err\r\n", MPU_Read(0x1D));
-		UART1_Send(msg);
-		initErr = 1;
-	}
-
-	if(initErr){
-
-		UART1_Send("MPU Init - Error\r\n");
-
-		while(1){
-			HAL_GPIO_TogglePin(SIGNAL_GPIO_Port,SIGNAL_Pin);
-			HAL_Delay(500);
-		}
-	}
-
-	UART1_Send("MPU Init - Ok\r\n");
-	HAL_GPIO_WritePin(SIGNAL_GPIO_Port,SIGNAL_Pin,SET);
-	HAL_Delay(100);
-	HAL_GPIO_WritePin(SIGNAL_GPIO_Port,SIGNAL_Pin,RESET);
+HAL_StatusTypeDef MPU_Write(uint8_t reg, uint8_t data)
+{
+    return HAL_I2C_Mem_Write(
+        &hi2c1,
+        MPU_ADR,
+        reg,
+        I2C_MEMADD_SIZE_8BIT,
+        &data,
+        1,
+        MPU_I2C_TIMEOUT
+    );
 }
 
-HAL_StatusTypeDef MPU_ReadData(MPU_Data *data){
 
-	uint8_t buffer[14];
-	HAL_StatusTypeDef status = HAL_I2C_Mem_Read(&hi2c1,MPU_ADR,0x3B,I2C_MEMADD_SIZE_8BIT,buffer,14,100);
+HAL_StatusTypeDef MPU_Read(uint8_t reg, uint8_t *data)
+{
+    if (data == NULL)
+    {
+        return HAL_ERROR;
+    }
 
-	if(status != HAL_OK){
-		return status;
-	}
-
-	data->ACCEL_X = (uint16_t)((buffer[0] << 8) | buffer[1]);
-	data->ACCEL_Y = (uint16_t)((buffer[2] << 8) | buffer[3]);
-	data->ACCEL_Z = (uint16_t)((buffer[4] << 8) | buffer[5]);
-
-	data->TEMP = (uint16_t)((buffer[6] << 8) | buffer[7]);
-
-	data->GYRO_X = (uint16_t)((buffer[8] << 8) | buffer[9]);
-	data->GYRO_Y = (uint16_t)((buffer[10] << 8) | buffer[11]);
-	data->GYRO_Z = (uint16_t)((buffer[12] << 8) | buffer[13]);
-
-	return HAL_OK;
+    return HAL_I2C_Mem_Read(
+        &hi2c1,
+        MPU_ADR,
+        reg,
+        I2C_MEMADD_SIZE_8BIT,
+        data,
+        1,
+        MPU_I2C_TIMEOUT
+    );
 }
 
-void MPU_Callibrate(MPU_Data *MPUdataProc){
-	UART1_Send("Callibrate MPU");
 
-	uint16_t sampleCountSucc = 0;
+/* =========================================================
+ * MPU6500 INITIALIZATION
+ * ========================================================= */
 
-	int32_t sum_x = 0;
-	int32_t sum_y = 0;
-	int32_t sum_z = 0;
+void MPU_Init(void)
+{
+    uint8_t deviceID = 0;
 
-	const uint16_t sampleCount = 2000;
+    /* Check connection */
 
-	for(uint16_t i = 0; i < sampleCount; ++i){
-		if(MPU_ReadData(MPUdataProc) == HAL_OK){
-				sum_x += MPUdataProc->GYRO_X;
-				sum_y += MPUdataProc->GYRO_Y;
-				sum_z += MPUdataProc->GYRO_Z;
+    if (MPU_Read(MPU_REG_WHO_AM_I, &deviceID) != HAL_OK)
+    {
+        UART1_Send("MPU6500: I2C read error\r\n");
+        return;
+    }
 
-				++sampleCountSucc;
-		}
-		HAL_Delay(2);
-	}
+    if (deviceID != MPU_WHO_AM_I_VALUE)
+    {
+        UART1_Send("MPU6500: incorrect WHO_AM_I\r\n");
+        return;
+    }
 
-	GYRO_OFFSET_X = (float)sum_x / sampleCountSucc;
-	GYRO_OFFSET_Y = (float)sum_y / sampleCountSucc;
-	GYRO_OFFSET_Z = (float)sum_z / sampleCountSucc;
+    /* Wake up sensor */
 
-	sprintf(msg,"Offset: X - %f; Y - %f; Z - %f",GYRO_OFFSET_X,GYRO_OFFSET_Y,GYRO_OFFSET_Z);
-	UART1_Send(msg);
+    if (MPU_Write(MPU_REG_PWR_MGMT_1, 0x01) != HAL_OK)
+    {
+        UART1_Send("MPU6500: power configuration error\r\n");
+        return;
+    }
+
+    HAL_Delay(100);
+
+    /* Sample rate divider */
+
+    if (MPU_Write(MPU_REG_SMPLRT_DIV, 0x00) != HAL_OK)
+    {
+        UART1_Send("MPU6500: sample rate error\r\n");
+        return;
+    }
+
+    /* Gyroscope DLPF */
+
+    if (MPU_Write(MPU_REG_CONFIG, 0x03) != HAL_OK)
+    {
+        UART1_Send("MPU6500: gyro filter error\r\n");
+        return;
+    }
+
+    /* Gyroscope range: +-500 degrees/sec */
+
+    if (MPU_Write(MPU_REG_GYRO_CONFIG, 0x08) != HAL_OK)
+    {
+        UART1_Send("MPU6500: gyro configuration error\r\n");
+        return;
+    }
+
+    /* Accelerometer range: +-4g */
+
+    if (MPU_Write(MPU_REG_ACCEL_CONFIG, 0x08) != HAL_OK)
+    {
+        UART1_Send("MPU6500: accel configuration error\r\n");
+        return;
+    }
+
+    /* Accelerometer DLPF */
+
+    if (MPU_Write(MPU_REG_ACCEL_CONFIG2, 0x03) != HAL_OK)
+    {
+        UART1_Send("MPU6500: accel filter error\r\n");
+        return;
+    }
+
+    /* Verify configuration */
+
+    if (MPU_CheckRegister(MPU_REG_GYRO_CONFIG, 0x08) != HAL_OK ||
+        MPU_CheckRegister(MPU_REG_ACCEL_CONFIG, 0x08) != HAL_OK ||
+        MPU_CheckRegister(MPU_REG_CONFIG, 0x03) != HAL_OK)
+    {
+        UART1_Send("MPU6500: register verification error\r\n");
+        return;
+    }
+
+    UART1_Send("MPU6500 initialized successfully\r\n");
 }
 
-_Bool MPU_ConvertData(const MPU_Data *raw, MPU_ConvertedData *converted){
-	if(raw == NULL || converted == NULL) return false;
 
-	converted->ACCEL_X = raw->ACCEL_X / 8192.0f;
-	converted->ACCEL_Y = raw->ACCEL_Y / 8192.0f;
-	converted->ACCEL_Z = raw->ACCEL_Z / 8192.0f;
+/* =========================================================
+ * RAW DATA READING
+ * ========================================================= */
 
-	converted->GYRO_X = (raw->GYRO_X - GYRO_OFFSET_X) / 65.5f;
-	converted->GYRO_Y = (raw->GYRO_Y - GYRO_OFFSET_Y) / 65.5f;
-	converted->GYRO_Z = (raw->GYRO_Z - GYRO_OFFSET_Z) / 65.5f;
-	return true;
+HAL_StatusTypeDef MPU_ReadData(MPU_Data *data)
+{
+    if (data == NULL)
+    {
+        return HAL_ERROR;
+    }
+
+    uint8_t buffer[14];
+
+    HAL_StatusTypeDef status = HAL_I2C_Mem_Read(
+        &hi2c1,
+        MPU_ADR,
+        MPU_REG_ACCEL_XOUT_H,
+        I2C_MEMADD_SIZE_8BIT,
+        buffer,
+        sizeof(buffer),
+        MPU_I2C_TIMEOUT
+    );
+
+    if (status != HAL_OK)
+    {
+        return status;
+    }
+
+    data->ACCEL_X = MPU_ParseInt16(buffer[0], buffer[1]);
+    data->ACCEL_Y = MPU_ParseInt16(buffer[2], buffer[3]);
+    data->ACCEL_Z = MPU_ParseInt16(buffer[4], buffer[5]);
+
+    data->TEMP = MPU_ParseInt16(buffer[6], buffer[7]);
+
+    data->GYRO_X = MPU_ParseInt16(buffer[8], buffer[9]);
+    data->GYRO_Y = MPU_ParseInt16(buffer[10], buffer[11]);
+    data->GYRO_Z = MPU_ParseInt16(buffer[12], buffer[13]);
+
+    return HAL_OK;
+}
+
+
+/* =========================================================
+ * GYROSCOPE CALIBRATION
+ * ========================================================= */
+
+HAL_StatusTypeDef MPU_Callibrate(MPU_Data *MPUdataProc)
+{
+    if (MPUdataProc == NULL)
+    {
+        return HAL_ERROR;
+    }
+
+    UART1_Send("MPU6500 calibration started\r\n");
+
+    int32_t sum_x = 0;
+    int32_t sum_y = 0;
+    int32_t sum_z = 0;
+
+    uint16_t successfulSamples = 0;
+
+    for (uint16_t i = 0; i < MPU_CALIBRATION_SAMPLES; i++)
+    {
+        if (MPU_ReadData(MPUdataProc) == HAL_OK)
+        {
+            sum_x += MPUdataProc->GYRO_X;
+            sum_y += MPUdataProc->GYRO_Y;
+            sum_z += MPUdataProc->GYRO_Z;
+
+            successfulSamples++;
+        }
+
+        HAL_Delay(2);
+    }
+
+    if (successfulSamples == 0)
+    {
+        UART1_Send("MPU6500 calibration failed\r\n");
+        return HAL_ERROR;
+    }
+
+    GYRO_OFFSET_X = (float)sum_x / successfulSamples;
+    GYRO_OFFSET_Y = (float)sum_y / successfulSamples;
+    GYRO_OFFSET_Z = (float)sum_z / successfulSamples;
+
+    UART1_Send("MPU6500 calibration completed\r\n");
+
+    return HAL_OK;
+}
+
+
+/* =========================================================
+ * RAW DATA CONVERSION
+ * ========================================================= */
+
+_Bool MPU_ConvertData(const MPU_Data *raw,
+                      MPU_ConvertedData *converted)
+{
+    if (raw == NULL || converted == NULL)
+    {
+        return false;
+    }
+
+    /* Accelerometer: raw values -> g */
+
+    converted->ACCEL_X =
+        (float)raw->ACCEL_X / MPU_ACCEL_SENSITIVITY;
+
+    converted->ACCEL_Y =
+        (float)raw->ACCEL_Y / MPU_ACCEL_SENSITIVITY;
+
+    converted->ACCEL_Z =
+        (float)raw->ACCEL_Z / MPU_ACCEL_SENSITIVITY;
+
+    /* Gyroscope: raw values -> degrees/sec */
+
+    converted->GYRO_X =
+        ((float)raw->GYRO_X - GYRO_OFFSET_X) /
+        MPU_GYRO_SENSITIVITY;
+
+    converted->GYRO_Y =
+        ((float)raw->GYRO_Y - GYRO_OFFSET_Y) /
+        MPU_GYRO_SENSITIVITY;
+
+    converted->GYRO_Z =
+        ((float)raw->GYRO_Z - GYRO_OFFSET_Z) /
+        MPU_GYRO_SENSITIVITY;
+
+    /* Temperature: raw values -> Celsius */
+
+    converted->TEMP =
+        ((float)raw->TEMP / 333.87f) + 21.0f;
+
+    return true;
 }

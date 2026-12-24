@@ -1,18 +1,9 @@
+
 /* USER CODE BEGIN Header */
 /**
   ******************************************************************************
   * File Name          : freertos.c
   * Description        : Code for freertos applications
-  ******************************************************************************
-  * @attention
-  *
-  * Copyright (c) 2026 STMicroelectronics.
-  * All rights reserved.
-  *
-  * This software is licensed under terms that can be found in the LICENSE file
-  * in the root directory of this software component.
-  * If no LICENSE file comes with this software, it is provided AS-IS.
-  *
   ******************************************************************************
   */
 /* USER CODE END Header */
@@ -25,199 +16,225 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+
 #include <stdio.h>
-#include <UARTConnect.h>
-#include <MPU6500.h>
+#include "UARTConnect.h"
+#include "MPU6500.h"
 
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
-
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
-extern char msg[256];
-extern MPU_Data MPUdata;
-extern MPU_ConvertedData MPUConvertData;
 
-extern float GYRO_OFFSET_X;
-extern float GYRO_OFFSET_Y;
-extern float GYRO_OFFSET_Z;
+static MPU_Data MPUdata;
+static MPU_ConvertedData MPUConvertData;
+
 /* USER CODE END Variables */
+
 /* Definitions for defaultTask */
 osThreadId_t defaultTaskHandle;
+
 const osThreadAttr_t defaultTask_attributes = {
-  .name = "defaultTask",
-  .stack_size = 512 * 4,
-  .priority = (osPriority_t) osPriorityNormal,
+    .name = "defaultTask",
+    .stack_size = 512 * 4,
+    .priority = (osPriority_t) osPriorityNormal,
 };
+
 /* Definitions for LedTask */
 osThreadId_t LedTaskHandle;
+
 const osThreadAttr_t LedTask_attributes = {
-  .name = "LedTask",
-  .stack_size = 128 * 4,
-  .priority = (osPriority_t) osPriorityNormal,
+    .name = "LedTask",
+    .stack_size = 128 * 4,
+    .priority = (osPriority_t) osPriorityNormal,
 };
+
 /* Definitions for MPUDataLog */
 osThreadId_t MPUDataLogHandle;
+
 const osThreadAttr_t MPUDataLog_attributes = {
-  .name = "MPUDataLog",
-  .stack_size = 512 * 4,
-  .priority = (osPriority_t) osPriorityLow,
+    .name = "MPUDataLog",
+    .stack_size = 512 * 4,
+    .priority = (osPriority_t) osPriorityLow,
 };
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
-
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);
 void StartLed(void *argument);
 void StartMPUDataLog(void *argument);
 
-void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
+void MX_FREERTOS_Init(void);
 
 /**
-  * @brief  FreeRTOS initialization
-  * @param  None
-  * @retval None
+  * @brief FreeRTOS initialization
   */
-void MX_FREERTOS_Init(void) {
-  /* USER CODE BEGIN Init */
+void MX_FREERTOS_Init(void)
+{
+    /* USER CODE BEGIN Init */
+    /* USER CODE END Init */
 
-  /* USER CODE END Init */
+    /* USER CODE BEGIN RTOS_MUTEX */
+    /* USER CODE END RTOS_MUTEX */
 
-  /* USER CODE BEGIN RTOS_MUTEX */
-  /* add mutexes, ... */
-  /* USER CODE END RTOS_MUTEX */
+    /* USER CODE BEGIN RTOS_SEMAPHORES */
+    /* USER CODE END RTOS_SEMAPHORES */
 
-  /* USER CODE BEGIN RTOS_SEMAPHORES */
-  /* add semaphores, ... */
-  /* USER CODE END RTOS_SEMAPHORES */
+    /* USER CODE BEGIN RTOS_TIMERS */
+    /* USER CODE END RTOS_TIMERS */
 
-  /* USER CODE BEGIN RTOS_TIMERS */
-  /* start timers, add new ones, ... */
-  /* USER CODE END RTOS_TIMERS */
+    /* USER CODE BEGIN RTOS_QUEUES */
+    /* USER CODE END RTOS_QUEUES */
 
-  /* USER CODE BEGIN RTOS_QUEUES */
-  /* add queues, ... */
-  /* USER CODE END RTOS_QUEUES */
+    /* Create the thread(s) */
 
-  /* Create the thread(s) */
-  /* creation of defaultTask */
-  defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
+    defaultTaskHandle = osThreadNew(
+        StartDefaultTask,
+        NULL,
+        &defaultTask_attributes
+    );
 
-  /* creation of LedTask */
- // LedTaskHandle = osThreadNew(StartLed, NULL, &LedTask_attributes);
+    /* LedTask пока отключена */
 
-  /* creation of MPUDataLog */
+    /* USER CODE BEGIN RTOS_THREADS */
+    /* USER CODE END RTOS_THREADS */
 
-
-  /* USER CODE BEGIN RTOS_THREADS */
-  /* add threads, ... */
-
-
-  /* USER CODE END RTOS_THREADS */
-
-  /* USER CODE BEGIN RTOS_EVENTS */
-  /* add events, ... */
-  /* USER CODE END RTOS_EVENTS */
-
+    /* USER CODE BEGIN RTOS_EVENTS */
+    /* USER CODE END RTOS_EVENTS */
 }
 
 /* USER CODE BEGIN Header_StartDefaultTask */
 /**
-  * @brief  Function implementing the defaultTask thread.
-  * @param  argument: Not used
-  * @retval None
+  * @brief Function implementing the defaultTask thread.
   */
 /* USER CODE END Header_StartDefaultTask */
+
 void StartDefaultTask(void *argument)
 {
-  /* USER CODE BEGIN StartDefaultTask */
-  /* Infinite loop */
+    (void)argument;
 
-	MPU_Init();
+    /* Initialize MPU6500 */
+    MPU_Init();
 
-	HAL_Delay(500);
+    osDelay(500);
 
-	MPU_Callibrate(&MPUdata);
+    /* Calibrate gyroscope */
+    if (MPU_Callibrate(&MPUdata) != HAL_OK)
+    {
+        UART1_Send("MPU calibration failed!\r\n");
 
-	MPUDataLogHandle = osThreadNew(StartMPUDataLog, NULL, &MPUDataLog_attributes);
+        for (;;)
+        {
+            osDelay(1000);
+        }
+    }
 
-	vTaskDelete(NULL);
-  /* USER CODE END StartDefaultTask */
+    UART1_Send("MPU ready. Starting data log.\r\n");
+
+    /* Create sensor logging task */
+    MPUDataLogHandle = osThreadNew(
+        StartMPUDataLog,
+        NULL,
+        &MPUDataLog_attributes
+    );
+
+    if (MPUDataLogHandle == NULL)
+    {
+        UART1_Send("MPUDataLog task creation failed!\r\n");
+
+        for (;;)
+        {
+            osDelay(1000);
+        }
+    }
+
+    /* Initialization task is no longer needed */
+    vTaskDelete(NULL);
 }
 
 /* USER CODE BEGIN Header_StartLed */
 /**
-* @brief Function implementing the LedTask thread.
-* @param argument: Not used
-* @retval None
-*/
+  * @brief Function implementing the LedTask thread.
+  */
 /* USER CODE END Header_StartLed */
+
 void StartLed(void *argument)
 {
-  /* USER CODE BEGIN StartLed */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(100);
-  }
-  /* USER CODE END StartLed */
+    (void)argument;
+
+    for (;;)
+    {
+        osDelay(100);
+    }
 }
 
 /* USER CODE BEGIN Header_StartMPUDataLog */
 /**
-* @brief Function implementing the MPUDataLog thread.
-* @param argument: Not used
-* @retval None
-*/
+  * @brief Function implementing the MPUDataLog thread.
+  */
 /* USER CODE END Header_StartMPUDataLog */
+
 void StartMPUDataLog(void *argument)
 {
-  /* USER CODE BEGIN StartMPUDataLog */
-  /* Infinite loop */
-  for(;;)
-  {
-	  if (MPU_ReadData(&MPUdata) == HAL_OK){
-//		  if(MPU_ConvertData(&MPU_Data,&MPUConvertData)){
-			  float ax = MPUdata.ACCEL_X / 8192.0f;
-			 			  float ay = MPUdata.ACCEL_Y / 8192.0f;
-			 			  float az = MPUdata.ACCEL_Z / 8192.0f;
+    (void)argument;
 
-			 			  float gx = (MPUdata.GYRO_X - GYRO_OFFSET_X) / 65.5f;
-			 			  float gy = (MPUdata.GYRO_Y - GYRO_OFFSET_Y) / 65.5f;
-			 			  float gz = (MPUdata.GYRO_Z - GYRO_OFFSET_Z) / 65.5f;
+    char logMsg[160];
 
-			 			  sprintf(msg,"ACC: %.2f %.2f %.2f | GYRO: %.2f %.2f %.2f\r\n", ax,ay,az,gx,gy,gz);
-			 			  UART1_Send(msg);
-//		  }
+    for (;;)
+    {
+        /* Read raw sensor data */
+        if (MPU_ReadData(&MPUdata) == HAL_OK)
+        {
+            /* Convert raw data into physical values */
+            if (MPU_ConvertData(&MPUdata, &MPUConvertData))
+            {
+                snprintf(
+                    logMsg,
+                    sizeof(logMsg),
+                    "ACC: %.2f %.2f %.2f | GYRO: %.2f %.2f %.2f\r\n",
+                    MPUConvertData.ACCEL_X,
+                    MPUConvertData.ACCEL_Y,
+                    MPUConvertData.ACCEL_Z,
+                    MPUConvertData.GYRO_X,
+                    MPUConvertData.GYRO_Y,
+                    MPUConvertData.GYRO_Z
+                );
 
-		  }
-		  else{
-			  UART1_Send("MPU_ReadData - err\r\n");
-		  }
+                UART1_Send(logMsg);
+            }
+            else
+            {
+                UART1_Send("MPU conversion error!\r\n");
+            }
+        }
+        else
+        {
+            UART1_Send("MPU I2C read error!\r\n");
 
-    osDelay(100);
-  }
-  /* USER CODE END StartMPUDataLog */
+            /* Avoid flooding UART with error messages */
+            osDelay(1000);
+            continue;
+        }
+
+        /* Logging frequency: 10 Hz */
+        osDelay(100);
+    }
 }
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
-
 /* USER CODE END Application */
-

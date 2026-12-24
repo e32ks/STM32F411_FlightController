@@ -6,7 +6,8 @@
  */
 
 #include <UARTConnect.h>
-
+#include <string.h>
+#include <stdio.h>
 
 void UART1_Send(char *Umsg){
 	HAL_UART_Transmit(&huart1,(uint8_t*)Umsg,strlen(Umsg),100);

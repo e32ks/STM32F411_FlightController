@@ -1,4 +1,4 @@
-../Core/Src/freertos.c:97:6:MX_FREERTOS_Init	1
-../Core/Src/freertos.c:147:6:StartDefaultTask	1
-../Core/Src/freertos.c:171:6:StartLed	1
-../Core/Src/freertos.c:189:6:StartMPUDataLog	2
+../Core/Src/freertos.c:86:6:MX_FREERTOS_Init	1
+../Core/Src/freertos.c:126:6:StartDefaultTask	3
+../Core/Src/freertos.c:175:6:StartLed	1
+../Core/Src/freertos.c:191:6:StartMPUDataLog	3
