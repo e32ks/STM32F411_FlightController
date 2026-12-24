@@ -1,0 +1,6 @@
+../Core/Src/MPU6500.c:21:6:MPU_Write	1
+../Core/Src/MPU6500.c:25:9:MPU_Read	1
+../Core/Src/MPU6500.c:31:6:MPU_Init	6
+../Core/Src/MPU6500.c:93:19:MPU_ReadData	2
+../Core/Src/MPU6500.c:115:6:MPU_Callibrate	3
+../Core/Src/MPU6500.c:145:7:MPU_ConvertData	3
